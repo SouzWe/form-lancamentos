@@ -376,7 +376,7 @@ async function carregarAoVivo(k) {
     aplicarListas(await r.json());
   } catch (e) {
     msg.textContent = "Sem conexão com o sistema. Feche e abra o botão de novo.";
-    $("#enviar").remove();   // não deixa enviar
+    $("#enviar")?.remove();   // não deixa enviar
     return false;
   }
   msg.remove();
