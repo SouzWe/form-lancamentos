@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Lançamento</title>
+<script>const SERVICO_DADOS = "https://2-25-230-24.sslip.io/dados";   // 29/11: dados ao vivo (link com ?k=)</script>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   :root {
@@ -341,20 +342,50 @@ const form = $("#form");
 let PRODUTOS = [], CLIENTES = [], BAIRROS = [], FRETES = {};   // 13/11 (E1 🚚): f = {região: frete}
 let RELATORIO = null;   // 21/11 (E17 📊): v = {a: hoje ISO do motor, t: "DD/MM às HH:MM", d: [[dias antes de a, valor, nº pedidos]]}
 let ENTREGAS_LISTA = [], ENTREGADORES = [];   // 14/11 (E3 + E4 🚚): e = entregas abertas, g = entregadores ativos
+function aplicarListas(d) {
+  PRODUTOS = d.p || []; CLIENTES = d.c || []; BAIRROS = d.r || []; FRETES = d.f || {};
+  ENTREGAS_LISTA = d.e || []; ENTREGADORES = d.g || [];
+  RELATORIO = d.v || null;   // 21/11 (E17 📊): soma por dia
+}
 async function carregarListas() {
   try {
     const b = (new URLSearchParams(location.hash.slice(1)).get("z") || "").replace(/-/g, "+").replace(/_/g, "/");
     if (!b) return;
     const bytes = Uint8Array.from(atob(b + "=".repeat((4 - b.length % 4) % 4)), c => c.charCodeAt(0));
     const fluxo = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-    const d = JSON.parse(await new Response(fluxo).text());
-    PRODUTOS = d.p || []; CLIENTES = d.c || []; BAIRROS = d.r || []; FRETES = d.f || {};
-    ENTREGAS_LISTA = d.e || []; ENTREGADORES = d.g || [];
-    RELATORIO = d.v || null;   // 21/11 (E17 📊): soma por dia
+    aplicarListas(JSON.parse(await new Response(fluxo).text()));
   } catch (e) { /* sem listas: campos livres */ }
 }
 
-carregarListas().then(montar);
+// 29/11: link com ?k= (passe do botão) = dados ao vivo do serviço. Se a busca falhar, NUNCA usa o dado do link
+// (dado velho já causou pagamento em dobro): mostra o erro e a tela fica sem o botão de enviar.
+// Link antigo só com #z= continua como antes (até os botões serem reenviados).
+async function carregarAoVivo(k) {
+  const fora = [...document.body.children].filter(el => el.tagName !== "SCRIPT" && !el.hidden);   // #saida já nasce escondido
+  fora.forEach(el => el.hidden = true);
+  const msg = document.createElement("p");
+  msg.className = "sub"; msg.style.cssText = "text-align:center;margin-top:40px;font-size:16px";
+  msg.textContent = "⏳ carregando…";
+  document.body.prepend(msg);
+  if (tg) { tg.ready(); tg.expand(); }
+  try {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
+    const r = await fetch(SERVICO_DADOS, { method: "POST", body: JSON.stringify({ tipo, k }), signal: ctl.signal, cache: "no-store" });
+    clearTimeout(t);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    aplicarListas(await r.json());
+  } catch (e) {
+    msg.textContent = "Sem conexão com o sistema. Feche e abra o botão de novo.";
+    $("#enviar")?.remove();   // não deixa enviar
+    return false;
+  }
+  msg.remove();
+  fora.forEach(el => el.hidden = false);
+  return true;
+}
+
+const PASSE = new URLSearchParams(location.search).get("k");
+(PASSE ? carregarAoVivo(PASSE) : carregarListas().then(() => true)).then(ok => { if (ok) montar(); });
 // ---------- regra do celular (08/11), compartilhada (13/11) ----------
 // Celular = DDD + 9 + 8 dígitos (11); fixo de empresa (WhatsApp Business) = DDD + 8 dígitos (10). +55 aceito.
 // O formulário (erroCel/digitosCel) e a 🗺️ Cobranças usam ESTAS duas funções.
