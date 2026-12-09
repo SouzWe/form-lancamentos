@@ -1369,12 +1369,13 @@ function escolherCliente(c) {
     $("#v_cel").value = formatarCel(c[3] || "");
     $("#v_cel").oninput = estadoCel; estadoCel(); pintarCel("v_cel", true);
     mostrarSituacao(c);
+    preencherCobranca(c);   // 09/12: data de cobrança já agendada do cliente
   }
   $("#caixa-cliente").innerHTML = `<div class="escolhido"><span>${esc(c[1])} <small>${esc(c[2] || "sem bairro")}</small></span>
     <button type="button" aria-label="Trocar">×</button></div>`;
   $("#caixa-cliente button").onclick = () => {
     clienteEscolhido = null;
-    if ($("#bloco-cel")) { $("#bloco-cel").classList.add("oculto"); $("#v_cel").value = ""; }
+    if ($("#bloco-cel")) { $("#bloco-cel").classList.add("oculto"); $("#v_cel").value = ""; preencherCobranca(null); }
     $("#caixa-cliente").innerHTML = `<input id="busca" placeholder="Cliente… (toque ou digite)"><div class="achados" id="achados"></div>`;
     ajustarModalTalao();   // 12/11 (I031): sem cliente = modal completo
     ligarBusca(); $("#busca").focus();
@@ -1383,6 +1384,36 @@ function escolherCliente(c) {
   ajustarModalTalao();     // 12/11 (I031): cliente com talão = modal encolhe
   somar();                 // 13/11 (E2 🚚): frete da região do cliente
 }
+// 09/12 (Wellington, pedido do cliente): UMA data de cobrança por cliente. Na Venda nova, o cliente com
+// cobrança agendada (9º/10º/11º itens da lista: data DD/MM/AAAA, horário, vencida) já traz data e horário
+// no campo (vencida também). Manteve = a venda entra na mesma data e nada muda; trocou = o motor leva as
+// outras cobranças pendentes do cliente para a data nova. Horário continua opcional.
+let cobAgendada = null;   // {d: "AAAA-MM-DD", h: "HH:MM" ou "", venc: true/false}
+function preencherCobranca(c) {
+  const campo = $("#cobranca"), hr = $("#cobranca_hora");
+  if (!campo) return;
+  const ant = cobAgendada;
+  cobAgendada = null;
+  if (ant && campo.value === ant.d && hr.value === ant.h) { campo.value = ""; hr.value = ""; }   // saiu o cliente: sai a data dele
+  const dt = c && c[8] ? String(c[8]).split("/").reverse().join("-") : "";
+  if (dt && !campo.value) {
+    cobAgendada = { d: dt, h: HORAS.includes(c[9]) ? c[9] : "", venc: c[10] == 1 };
+    campo.value = dt; hr.value = cobAgendada.h;
+  }
+  dicaAgendada(); marcarVazios();
+}
+function dicaAgendada() {
+  const el = $("#cob_agendada"), campo = $("#cobranca");
+  if (!el || !campo) return;
+  const a = cobAgendada, dm = iso => iso.split("-").reverse().slice(0, 2).join("/");
+  const manteve = a && campo.value === a.d && val("cobranca_hora") === a.h;
+  el.innerHTML = !a ? ""
+    : manteve ? (a.venc ? `⚠️ Vencida desde ${dm(a.d)}. Troque se quiser.` : "📆 Já agendada para este cliente. Troque se quiser.")
+    : campo.value ? `🔁 As outras cobranças deste cliente também vão para ${dm(campo.value)}${val("cobranca_hora") ? " " + val("cobranca_hora") : ""}.`
+    : "";
+  el.hidden = !el.innerHTML;
+}
+
 const nomeCliente = () => clienteEscolhido ? `${clienteEscolhido[1]} (${clienteEscolhido[0]})` : val("busca");
 
 // ---------- cadastro de cliente novo ----------
@@ -1641,7 +1672,7 @@ function abrirListaEnt(depois, cancelou) {
   document.body.appendChild(fundo);
 }
 const COBRANCA_HTML = `<fieldset id="fs-cobranca"><legend>Cobrança</legend>
-      ${CAMPO("cobranca", "Data de cobrança *", "date")}${HORA_COBRANCA}</fieldset>`;
+      ${CAMPO("cobranca", "Data de cobrança *", "date")}${HORA_COBRANCA}<div class="dica" id="cob_agendada" hidden></div></fieldset>`;
 // Celular do cliente já cadastrado (08/11): Venda nova e Débitos › Já cadastrado
 const BLOCO_CEL = `<div id="bloco-cel" class="oculto">${CAMPO_CEL("v_cel", false)}<div class="dica" id="cel_dica"></div>
   <div class="situacao" id="situacao"></div></div>`;
@@ -1749,6 +1780,8 @@ ajustarModalTalao();   // 12/11: Débitos abre no Já cadastrado (sem Desconto %
 if ($("#c_bairro")) $("#c_bairro").addEventListener("change", somar);
 if ($("#c_bairro_novo")) $("#c_bairro_novo").addEventListener("input", somar);
 if ($("#frete_val")) $("#frete_val").addEventListener("input", somar);   // 18/11 (E10): total soma a cada tecla
+// 09/12: trocar a data/horário de cobrança atualiza o aviso "as outras cobranças também vão"
+for (const id of ["cobranca", "cobranca_hora"]) if ($("#" + id)) { $("#" + id).addEventListener("input", dicaAgendada); $("#" + id).addEventListener("change", dicaAgendada); }
 
 // 12/11 (Wellington): data/horário/escolha sem valor ficam cinza (classe "vazio"); com valor, cor normal
 function marcarVazios() {
