@@ -377,14 +377,50 @@ async function carregarAoVivo(k) {
     aplicarListas(await r.json());
   } catch (e) {
     msg.textContent = e && e.vencido
-      ? "🔒 Link vencido. Feche e use os botões mais novos do chat (chegam toda madrugada)."
+      ? "🔒 Link vencido. Feche e use os botões mais novos do chat ou reporte o erro para o Wellington."
       : "Sem conexão com o sistema. Feche e abra o botão de novo.";
     $("#enviar")?.remove();   // não deixa enviar
+    if (e && e.vencido) perguntarReporte(msg, k);
     return false;
   }
   msg.remove();
   fora.forEach(el => el.hidden = false);
   return true;
+}
+
+// 22/12: link vencido → "Gostaria de reportar?" [Sim, reportar] [Não]. Sim = o serviço avisa o Wellington
+// pelo bot (só aceita passe vencido com assinatura certa; 1 aviso por chat a cada 6 h). Não = fecha.
+function perguntarReporte(msg, k) {
+  const caixa = document.createElement("div");
+  caixa.style.cssText = "text-align:center;margin-top:18px";
+  const p = document.createElement("p");
+  p.className = "sub"; p.style.cssText = "font-size:16px;margin-bottom:12px"; p.textContent = "Gostaria de reportar?";
+  const botao = (texto, fundo) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = texto;
+    b.style.cssText = `margin:0 6px;padding:10px 18px;border:0;border-radius:10px;font-size:15px;background:${fundo};color:#fff`;
+    return b;
+  };
+  const sim = botao("Sim, reportar", "#2481cc"), nao = botao("Não", "#8a8a8a");
+  const status = document.createElement("p");
+  status.className = "sub"; status.style.cssText = "margin-top:14px;font-size:15px";
+  sim.onclick = async () => {
+    sim.disabled = nao.disabled = true; sim.style.opacity = "0.6"; status.textContent = "⏳ enviando…";
+    try {
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
+      const r = await fetch(SERVICO_DADOS, { method: "POST", body: JSON.stringify({ reportar: true, tipo, k }), signal: ctl.signal, cache: "no-store" });
+      clearTimeout(t);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      status.textContent = "✅ Avisamos o Wellington.";
+      nao.disabled = false; nao.textContent = "Fechar";
+    } catch (err) {
+      status.textContent = "Não deu para avisar agora. Feche e use os botões mais novos do chat.";
+      nao.disabled = false; nao.textContent = "Fechar";
+    }
+  };
+  nao.onclick = () => { if (tg && tg.close) { try { tg.close(); } catch (e) {} } caixa.remove(); };
+  caixa.append(p, sim, nao, status);
+  msg.after(caixa);
 }
 
 const PASSE = new URLSearchParams(location.search).get("k");
